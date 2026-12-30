@@ -35,14 +35,11 @@ test('hủy lịch đã bắt đầu hoặc đã qua bị từ chối 409, lịc
 
 test('hủy các buổi còn lại chỉ hủy những buổi chưa bắt đầu', async () => {
   const yesterday = localIsoDate(-1);
-  const createdRes = await app.api('/api/bookings/weekly', 'POST', {
-    roomId: 1,
-    owner: 'Nam',
-    title: 'Chuỗi họp tuần',
+  const createdRes = await app.book({
     date: yesterday,
-    startTime: '09:00',
-    endTime: '10:00',
-    repeatWeeks: 2,
+    title: 'Chuỗi họp tuần',
+    repeatWeekly: true,
+    weeks: 2,
   });
   assert.equal(createdRes.status, 201);
   const items = (await app.listBookings())

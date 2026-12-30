@@ -193,22 +193,30 @@ createServer(async (request, response) => {
       if (parsed?.scope === 'following') scope = 'following';
     }
 
-    const existing = db.prepare('SELECT id, status, series_id AS seriesId, date FROM bookings WHERE id = ?').get(bookingId);
+    const existing = db
+      .prepare('SELECT id, status, series_id AS seriesId, date, start_time AS startTime FROM bookings WHERE id = ?')
+      .get(bookingId);
     if (!existing) return send(response, 404, {error: 'Không tìm thấy lịch đặt'});
+
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const nowTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const isNotStarted = (d, t) => d > todayStr || (d === todayStr && t > nowTime);
 
     let cancelledIds = [];
     if (scope === 'following' && existing.seriesId) {
-      cancelledIds = db
-        .prepare("SELECT id FROM bookings WHERE series_id = ? AND date >= ? AND status = 'booked' ORDER BY date ASC, id ASC")
-        .all(existing.seriesId, existing.date)
-        .map((row) => row.id);
+      const candidates = db
+        .prepare("SELECT id, date, start_time AS startTime FROM bookings WHERE series_id = ? AND date >= ? AND status = 'booked' ORDER BY date ASC, id ASC")
+        .all(existing.seriesId, existing.date);
+      cancelledIds = candidates.filter((row) => isNotStarted(row.date, row.startTime)).map((row) => row.id);
       if (cancelledIds.length > 0) {
-        db.prepare("UPDATE bookings SET status = 'cancelled' WHERE series_id = ? AND date >= ? AND status = 'booked'").run(
-          existing.seriesId,
-          existing.date,
-        );
+        const updateStmt = db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?");
+        for (const id of cancelledIds) updateStmt.run(id);
       }
     } else {
+      if (!isNotStarted(existing.date, existing.startTime)) {
+        return send(response, 409, {error: 'Không thể hủy lịch đã bắt đầu hoặc đã qua'});
+      }
       if (existing.status === 'booked') {
         db.prepare("UPDATE bookings SET status = 'cancelled' WHERE id = ?").run(bookingId);
         cancelledIds = [bookingId];
